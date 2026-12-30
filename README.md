@@ -1,0 +1,44 @@
+# VirtualPeer
+
+English · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
+
+**Access a TCP service on your own Windows PC through a virtual peer.** If other machines can reach a service but local connections fail, VirtualPeer gives the client another path. It runs offline without a VM, WSL or a second device.
+
+## Quick start · Windows x64
+
+1. Extract the Windows ZIP from [Releases](https://github.com/tcjj3/VirtualPeer/releases). Keep `wintun.dll` beside the unsigned executable.
+2. Run `check.cmd`, approve UAC and look for `PASS round trip`. This tests both TCP legs using a temporary echo service.
+3. Run the first command below. Wait for `Ready` in the elevated window. Start your HTTP service on `10.253.0.1:8000` and run the second command in another terminal.
+
+```cmd
+VirtualPeer.exe -tcp 18000:8000,10810 -firewall
+curl.exe --noproxy "*" http://10.253.0.2:18000/
+```
+
+The syntax is `peerPort:hostPort`. A single number maps a port to itself. For an existing SOCKS5 server on port 10810, configure the client to use `10.253.0.2:10810`. VirtualPeer forwards TCP, including SOCKS5 CONNECT. It does not provide a proxy server or relay UDP.
+
+## How it works
+
+Windows connects to `10.253.0.2`, which belongs to the gVisor stack behind Wintun. That stack opens a second connection back to Windows at `10.253.0.1`. The backend sees the peer address. A listener bound only to `127.0.0.1` cannot accept this connection. Prefer binding to the virtual IP over exposing a wildcard listener on public networks.
+
+| Option | Behavior |
+|---|---|
+| `-tcp` | Comma-separated mappings, default 8080 |
+| `-subnet` | Unused private IPv4 /30, default 10.253.0.0/30 |
+| `-firewall` | Allow only peer-to-host TCP on mapped backend ports through VirtualPeer |
+| `-profile keep` | Default. Choose private or public to change the virtual network category. The change may persist |
+| `-test` | Temporary echo test instead of configured mappings |
+| `-trace` | Print TCP control headers, including pure ACKs |
+| `-no-uac` | Fail if elevation is required instead of prompting |
+
+`start.cmd` forwards 8000 and 10810 with a scoped rule. `start-private.cmd` changes the virtual profile to Private and relies on existing rules. Stop with Ctrl+C in the elevated window. After a forced stop, run `VirtualPeer.exe -cleanup-firewall` to remove a stale managed rule.
+
+**Troubleshooting.** No A accepted? Check client proxy settings and routing. B failed? Check the listener address, port, firewall profile and explicit blocks. B connected? Test the application protocol. A successful client TCP handshake alone only proves the first leg.
+
+## Build and test
+
+Use Linux or a Bash environment with Go 1.24.5 or compatible, curl, zip, unzip and sha256sum. Run `go test ./...`, then `bash scripts/package.sh`. The script verifies the pinned Wintun archive and writes the x64 ZIP and checksum under dist. Set WINTUN_ZIP to reuse a local archive. Tests use paired userspace stacks. Check UAC, firewall and driver behavior on Windows.
+
+[Changes](CHANGELOG.md) · [Security](SECURITY.md) · [Third-party terms](THIRD_PARTY_NOTICES.md)
+
+[MIT License](LICENSE)
