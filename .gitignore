@@ -1,0 +1,9 @@
+/dist/
+/bin/
+*.exe
+*.dll
+*.zip
+*.log
+*.test
+.idea/
+.vscode/
