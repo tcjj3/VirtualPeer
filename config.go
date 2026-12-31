@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"strconv"
@@ -22,6 +23,7 @@ func (p *proxyList) String() string {
 func (p *proxyList) Set(v string) error { *p = append(*p, strings.Split(v, ",")...); return nil }
 
 type configFile struct {
+	policy
 	Host     string   `json:"host"`
 	Peer     string   `json:"peer"`
 	Subnet   string   `json:"subnet"`
@@ -33,7 +35,7 @@ type configFile struct {
 	Proxies  []string `json:"proxies"`
 }
 
-func applyConfig(fs *flag.FlagSet, file string) error {
+func applyConfig(fs *flag.FlagSet, file string, policies ...*policy) error {
 	data, e := os.ReadFile(file)
 	if e != nil {
 		return e
@@ -46,6 +48,12 @@ func applyConfig(fs *flag.FlagSet, file string) error {
 	}
 	if c == nil || len(bytes.TrimSpace(bytes.TrimPrefix(data, []byte{239, 187, 191})[d.InputOffset():])) > 0 {
 		return fmt.Errorf("expected one JSON object")
+	}
+	if err := c.policy.validate(); err != nil {
+		return err
+	}
+	if len(policies) > 0 {
+		*policies[0] = c.policy
 	}
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
@@ -96,7 +104,7 @@ func listeners(t topology, spec proxyList, tcp, udp string) ([]mapping, []endpoi
 			return nil, nil, fmt.Errorf("expected socks5:// or http:// in %q", v)
 		}
 		if !strings.Contains(s, ":") {
-			s = t.peer.String() + ":" + s
+			s = net.JoinHostPort(t.peer.String(), s)
 		}
 		a, err := netip.ParseAddrPort(s)
 		if err != nil || a.Port() == 0 || !isLocal(a.Addr(), t.peers) || seen[a] {

@@ -42,20 +42,22 @@ func TestConfig(t *testing.T) {
 		t.Fatal(m, p, err)
 	}
 }
-func TestGateways(t *testing.T) {
+func TestGateways(t *testing.T)  { testGateways(t, "") }
+func TestGateways6(t *testing.T) { testGateways(t, "fd66:beef::/64") }
+func testGateways(t *testing.T, subnet string) {
 	check := func(e error) {
 		t.Helper()
 		if e != nil {
 			t.Fatal(e)
 		}
 	}
-	top, e := topologyFor("", "", "")
+	top, e := topologyFor(subnet, "", "")
 	check(e)
 	dev, h, e := netstack.CreateNetTUN(top.hosts, nil, 1420)
 	check(e)
 	ns, _, e := attach(dev, top.peers)
 	check(e)
-	g := gateway{ns[top.peer], top, top.peer}
+	g := gateway{policy{}, ns[top.peer], top, top.peer}
 	target := netip.AddrPortFrom(top.host, 8123)
 	l, e := h.ListenTCPAddrPort(target)
 	check(e)
@@ -127,13 +129,15 @@ func TestGateways(t *testing.T) {
 	c.SetDeadline(time.Now().Add(4 * time.Second))
 	_, e = c.Write([]byte{5, 1, 0, 5, 3, 0, 1, 0, 0, 0, 0, 0, 0})
 	check(e)
-	var response [12]byte
+	var response [5]byte
 	_, e = io.ReadFull(c, response[:])
 	check(e)
-	if !bytes.Equal(response[:6], []byte{5, 0, 5, 0, 0, 1}) {
+	if !bytes.Equal(response[:], []byte{5, 0, 5, 0, 0}) {
 		t.Fatal(response)
 	}
-	relay := netip.AddrPortFrom(netip.AddrFrom4([4]byte(response[6:10])), uint16(response[10])<<8|uint16(response[11]))
+	addr, port, err := readTarget(c)
+	check(err)
+	relay := netip.AddrPortFrom(netip.MustParseAddr(addr), port)
 	if relay.Addr() != top.peer || relay.Port() == 0 {
 		t.Fatal(relay)
 	}

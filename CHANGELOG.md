@@ -1,12 +1,23 @@
+## 1.7.0 · Proxy authentication, upstream chaining and IPv6
+
+Download **VirtualPeer-1.7.0-win64.zip** for Windows x64.
+
+* Optional SOCKS5 username/password and HTTP Basic authentication on native listeners.
+* Ordered HTTP CONNECT and SOCKS5 TCP chains with independent credentials. No direct fallback.
+* UDP ASSOCIATE supports direct mode and a single SOCKS5 hop with a same-server relay.
+* IPv6 ULA virtual networks, IPv6 proxy destinations and three new example configurations.
+
+One virtual address family per process. Proxy credentials are not encrypted on the wire. Authentication and chaining do not apply to static forwarding rules.
+
 ## 1.6.0 · Native proxy listeners and optional JSON
 
-Download **VirtualPeer-1.6.0-win64.zip** for Windows x64. Try `VirtualPeer.exe -proxy socks5://1080 -proxy http://8080` or run start-config.cmd for the four-listener example.
+Try `VirtualPeer.exe -proxy socks5://1080 -proxy http://8080` or run start-config.cmd for the four-listener example.
 
 * Native SOCKS5 CONNECT and UDP ASSOCIATE with dynamically allocated ports tied to the TCP control session.
 * HTTP proxy and HTTPS CONNECT tunneling. Multiple listeners can coexist with static TCP and UDP mappings.
 * Optional JSON configuration, command-line overrides and endpoint conflict checks.
 
-IPv4 only. These local proxies are unauthenticated and use direct egress for external destinations. No upstream proxy chaining, BIND or SOCKS fragmentation.
+The original 1.6.0 proxy implementation supported unauthenticated IPv4 direct mode.
 
 ## 1.5.0 · Multiple hosts, peers and UDP
 

@@ -15,10 +15,15 @@ type switchboard struct {
 func (s *switchboard) Write(bufs [][]byte, offset int) (int, error) {
 	for i, b := range bufs {
 		p := b[offset:]
-		if len(p) < 20 || p[0]>>4 != 4 {
+		var dst netip.Addr
+		if len(p) >= 40 && p[0]>>4 == 6 {
+			dst = netip.AddrFrom16([16]byte(p[24:40]))
+		} else if len(p) >= 20 && p[0]>>4 == 4 {
+			dst = netip.AddrFrom4([4]byte(p[16:20]))
+		} else {
 			continue
 		}
-		if d := s.byIP[netip.AddrFrom4([4]byte(p[16:20]))]; d != nil {
+		if d := s.byIP[dst]; d != nil {
 			if _, e := d.Write([][]byte{p}, 0); e != nil {
 				return i, e
 			}

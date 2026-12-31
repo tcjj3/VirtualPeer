@@ -24,8 +24,31 @@ jobs:
           name: VirtualPeer-win64
           path: dist/*
           if-no-files-found: error
-  release:
+  windows:
     needs: verify
+    if: github.event_name != 'pull_request'
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: VirtualPeer-win64
+          path: dist
+      - name: Test IPv4 and IPv6 Wintun round trips
+        shell: pwsh
+        run: |
+          $zip = (Get-ChildItem dist/*.zip).FullName
+          Expand-Archive -LiteralPath $zip -DestinationPath unpack
+          Set-Location unpack/VirtualPeer
+          foreach ($prefix in @('10.253.0.0/30','fd66:42::/64')) {
+            & .\VirtualPeer.exe -test -no-uac -firewall -subnet $prefix
+            if ($LASTEXITCODE -ne 0) { throw "Self-test failed on $prefix" }
+            if (Get-NetFirewallRule -Name 'VirtualPeer.Managed.29bdfe36938b.*' -ErrorAction SilentlyContinue) { throw 'Firewall cleanup failed' }
+            Start-Sleep -Seconds 2
+          }
+          exit 0
+  release:
+    needs: [verify, windows]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

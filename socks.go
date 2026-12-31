@@ -26,6 +26,12 @@ func readTarget(r io.Reader) (string, uint16, error) {
 			return "", 0, e
 		}
 		host = netip.AddrFrom4(ip).String()
+	case 4:
+		var ip [16]byte
+		if _, e := io.ReadFull(r, ip[:]); e != nil {
+			return "", 0, e
+		}
+		host = netip.AddrFrom16(ip).Unmap().String()
 	case 3:
 		if _, e := io.ReadFull(r, one[:]); e != nil || one[0] == 0 {
 			return "", 0, fmt.Errorf("invalid domain length")
@@ -45,9 +51,15 @@ func readTarget(r io.Reader) (string, uint16, error) {
 func frame(code byte, a netip.AddrPort) []byte {
 	b := []byte{5, code, 0, 1, 0, 0, 0, 0, 0, 0}
 	if a.IsValid() {
-		ip := a.Addr().Unmap().As4()
-		copy(b[4:], ip[:])
-		binary.BigEndian.PutUint16(b[8:], a.Port())
+		ip := a.Addr().Unmap()
+		if ip.Is6() {
+			b = make([]byte, 22)
+			b[0] = 5
+			b[1] = code
+			b[3] = 4
+		}
+		copy(b[4:], ip.AsSlice())
+		binary.BigEndian.PutUint16(b[len(b)-2:], a.Port())
 	}
 	return b
 }
@@ -62,11 +74,7 @@ func (g gateway) socks(c net.Conn) {
 	if _, e := io.ReadFull(c, methods); e != nil {
 		return
 	}
-	if !bytes.Contains(methods, []byte{0}) {
-		c.Write([]byte{5, 255})
-		return
-	}
-	if _, e := c.Write([]byte{5, 0}); e != nil {
+	if !g.policy.Auth.accept(c, methods) {
 		return
 	}
 	if _, e := io.ReadFull(c, h[:]); e != nil || h[0] != 5 || h[2] != 0 {
@@ -93,8 +101,12 @@ func (g gateway) socks(c net.Conn) {
 		tunnel(c, d, c)
 	case 3:
 		client := c.RemoteAddr().(*net.TCPAddr).AddrPort().Addr().Unmap()
-		if host != "0.0.0.0" && host != client.String() {
+		if host != "::" && host != "0.0.0.0" && host != client.String() {
 			fail(2)
+			return
+		}
+		if len(g.policy.Upstreams) > 0 {
+			g.upstreamUDP(c, client, port)
 			return
 		}
 		u, e := g.ns.ListenUDPAddrPort(netip.AddrPortFrom(g.ip, 0))
@@ -138,13 +150,13 @@ func (g gateway) associate(ctx context.Context, u net.PacketConn, client netip.A
 		b := make([]byte, 65535)
 		copy(b, header)
 		for {
-			n, e := d.Read(b[10:])
+			n, e := d.Read(b[len(header):])
 			if e != nil {
 				return
 			}
 			d.SetReadDeadline(time.Now().Add(time.Minute))
-			if n <= 65497 {
-				if _, e = u.WriteTo(b[:10+n], src); e != nil {
+			if n+len(header) <= 65507 {
+				if _, e = u.WriteTo(b[:len(header)+n], src); e != nil {
 					return
 				}
 			}

@@ -35,8 +35,10 @@ func TestMapping(t *testing.T) {
 		}
 	}
 }
-func TestMulti(t *testing.T) {
-	top, e := topologyFor("", "10.55.0.1,10.55.0.11", "10.55.0.2,10.55.0.3")
+func TestMulti(t *testing.T)  { multiTest(t, "10.55.0.1,10.55.0.11", "10.55.0.2,10.55.0.3") }
+func TestMulti6(t *testing.T) { multiTest(t, "fd55::1,fd55::11", "fd55::2,fd55::3") }
+func multiTest(t *testing.T, hosts, peers string) {
+	top, e := topologyFor("", hosts, peers)
 	if e != nil {
 		t.Fatal(e)
 	}

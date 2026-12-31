@@ -52,7 +52,7 @@ func topologyFor(subnet, host, peer string) (topology, error) {
 					return t, e
 				}
 			}
-			if seen[a] || !plan.network.Contains(a) || a == plan.network.Addr() || !plan.network.Contains(a.Next()) {
+			if seen[a] || !plan.network.Contains(a) || a == plan.network.Addr() || (a.Is4() && !plan.network.Contains(a.Next())) {
 				return t, fmt.Errorf("duplicate or unusable IP %s in %s", a, plan.network)
 			}
 			seen[a] = true

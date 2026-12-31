@@ -27,7 +27,7 @@ func pump(a, b tun.Device, fail chan<- error) {
 			continue
 		}
 		p := buf[:sizes[0]]
-		if len(p) < 20 || p[0]>>4 != 4 {
+		if len(p) < 20 || (p[0]>>4 != 4 && p[0]>>4 != 6) {
 			continue
 		}
 		if trace {

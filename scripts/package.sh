@@ -16,7 +16,7 @@ echo "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51  $tmp/w.z
 unzip -p "$tmp/w.zip" wintun/bin/amd64/wintun.dll > "$pkg/wintun.dll"
 unzip -p "$tmp/w.zip" wintun/LICENSE.txt > "$pkg/Wintun-LICENSE.txt"
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o "$pkg/VirtualPeer.exe" .
-cp -r *.cmd *.md virtualpeer.example.json licenses VERSION "$pkg/"
+cp -r *.cmd *.md *.example.json licenses VERSION "$pkg/"
 if [[ -f LICENSE ]]; then cp LICENSE "$pkg/"; fi
 cp "$(go env GOROOT)/LICENSE" "$pkg/licenses/go.txt"
 (cd "$pkg" && sha256sum VirtualPeer.exe wintun.dll > SHA256SUMS.txt)

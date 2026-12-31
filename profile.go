@@ -30,7 +30,7 @@ function ReadVP {
  $p=@(Get-NetConnectionProfile -InterfaceIndex $idx -ErrorAction SilentlyContinue)
  if($p.Count -eq 0){return}
  if($p.Count -ne 1 -or $p[0].InterfaceAlias -ne 'VirtualPeer'){throw 'Unexpected network profile'}
- if(!(Get-NetIPAddress -InterfaceIndex $idx -IPAddress $ip -AddressFamily IPv4 -ErrorAction SilentlyContinue)){throw 'VirtualPeer address changed'}
+ if(!(Get-NetIPAddress -InterfaceIndex $idx -IPAddress $ip -ErrorAction SilentlyContinue)){throw 'VirtualPeer address changed'}
  return $p[0]
 }
 for($i=0;$i -lt 40;$i++){

@@ -28,7 +28,31 @@ VirtualPeer.exe -config virtualpeer.example.json
 
 每个监听端口指定一种协议。HTTP 支持普通请求与 HTTPS CONNECT 隧道，不解密 TLS。原生 SOCKS5 支持 CONNECT 和 UDP ASSOCIATE。客户端须保持 TCP 控制连接，向协商返回的虚拟 IP 和动态 UDP 端口发送数据，无需另加 -udp。使用 -tcp 转发第三方 SOCKS 服务时不会改写协商结果。
 
-仅接受已配置的 host 地址，免认证，仅在可信电脑上使用。访问虚拟 host 走独立协议栈，需后端允许入站。其他单播 IPv4 目标走系统 DNS 和本机直连出口，不串联已有代理。不支持回环地址、虚拟 peer 目标、IPv6、SOCKS BIND 或 SOCKS 分片。-firewall 仅管理静态映射的后端端口。
+## 认证、上游与 IPv6
+
+```cmd
+VirtualPeer.exe -config authenticated.example.json
+VirtualPeer.exe -config upstream.example.json
+VirtualPeer.exe -config ipv6.example.json
+VirtualPeer.exe -subnet fd66:42::/64 -test -firewall
+```
+
+下列命令分别运行。仅加载可信配置。认证为可选项，对所有原生代理生效，不保护静态端口映射。认证示例从管理员进程的 VP_PASSWORD 读取密码，支持 SOCKS5 用户名密码与 HTTP Basic。两种认证均不加密代理链路上的密码。也可在受保护的本地配置中用 password 代替 passwordEnv。环境变量名须以 VP_ 开头，切勿提交密钥。
+
+上游示例连接 Windows 虚拟网卡上的 10.66.0.1:10808，请允许虚拟对端访问该服务。-firewall 只管理静态映射。upstreams 数组按从近到远的顺序连接，可混合 HTTP CONNECT 和 SOCKS5，每一跳能单独设置 auth。链路失败不会直连目标。UDP 支持直连或单跳 SOCKS5，要求上游返回控制服务器 IP 或未指定地址。HTTP 或多跳链会拒绝 UDP ASSOCIATE。不支持 SOCKS BIND 和协议分片。
+
+每次运行使用一种虚拟地址族。IPv6 使用 ULA /64 至 /126，自定义地址默认 /64，带端口时用方括号。代理访问外部目标可独立选择 IPv4 或 IPv6。只接受已配置的 host 客户端。直连模式排除回环和虚拟 peer 目标。
+
+```json
+{
+  "proxies": ["socks5://1080", "http://8080"],
+  "auth": {"username": "local", "passwordEnv": "VP_PASSWORD"},
+  "upstreams": [
+    {"url": "socks5://10.253.0.1:10808"},
+    {"url": "http://proxy.example:3128", "auth": {"username": "user", "passwordEnv": "VP_HOP_PASSWORD"}}
+  ]
+}
+```
 
 ## 多地址与 UDP
 

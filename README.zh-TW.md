@@ -28,7 +28,31 @@ VirtualPeer.exe -config virtualpeer.example.json
 
 每個監聽端點指定一種通訊協定。HTTP 支援一般要求與 HTTPS CONNECT 通道，不解密 TLS。內建 SOCKS5 支援 CONNECT 和 UDP ASSOCIATE。用戶端須維持 TCP 控制連線，將資料送往協商取得的虛擬 IP 及動態 UDP 連接埠，無需另加 -udp。以 -tcp 轉送第三方 SOCKS 服務時不會改寫協商結果。
 
-只接受已設定的 host 位址，免驗證，限可信任的電腦使用。存取虛擬 host 使用獨立通訊協定堆疊，後端須允許連入。其他單播 IPv4 目標透過系統 DNS 及本機直接連線，不串接現有代理。不支援回送位址、虛擬 peer 目標、IPv6、SOCKS BIND 或 SOCKS 分片。-firewall 僅管理靜態對應的後端連接埠。
+## 驗證、上游與 IPv6
+
+```cmd
+VirtualPeer.exe -config authenticated.example.json
+VirtualPeer.exe -config upstream.example.json
+VirtualPeer.exe -config ipv6.example.json
+VirtualPeer.exe -subnet fd66:42::/64 -test -firewall
+```
+
+各行指令分開執行。只載入可信任的設定檔。選用的驗證套用至所有內建代理，不保護靜態連接埠對應。驗證範例從系統管理員程序的 VP_PASSWORD 讀取密碼，支援 SOCKS5 帳密與 HTTP Basic。兩種驗證都不加密代理連線上的密碼。可在受保護的本機設定檔以 password 取代 passwordEnv。環境變數名稱須以 VP_ 開頭，請勿提交密碼。
+
+上游範例連至 Windows 虛擬介面的 10.66.0.1:10808，請允許虛擬節點存取該服務。-firewall 僅管理靜態對應。upstreams 陣列依序由近到遠連線，可混用 HTTP CONNECT 和 SOCKS5，每一跳可個別設定 auth。失敗時不會直接連往目標。UDP 支援直連或單跳 SOCKS5，上游須回傳控制伺服器 IP 或未指定位址。HTTP 或多跳鏈會拒絕 UDP ASSOCIATE。不支援 SOCKS BIND 和通訊協定分段。
+
+每次執行使用一種虛擬位址族。IPv6 使用 ULA /64 至 /126，自訂位址預設 /64，指定連接埠時使用方括號。外部目標可獨立使用 IPv4 或 IPv6。僅接受已設定的 host 用戶端。直接連線時排除回送與虛擬 peer 目標。
+
+```json
+{
+  "proxies": ["socks5://1080", "http://8080"],
+  "auth": {"username": "local", "passwordEnv": "VP_PASSWORD"},
+  "upstreams": [
+    {"url": "socks5://10.253.0.1:10808"},
+    {"url": "http://proxy.example:3128", "auth": {"username": "user", "passwordEnv": "VP_HOP_PASSWORD"}}
+  ]
+}
+```
 
 ## 多重位址與 UDP
 

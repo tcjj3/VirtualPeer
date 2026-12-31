@@ -11,9 +11,10 @@ import (
 )
 
 type gateway struct {
-	ns  *netstack.Net
-	top topology
-	ip  netip.Addr
+	policy policy
+	ns     *netstack.Net
+	top    topology
+	ip     netip.Addr
 }
 
 // Local virtual addresses use the peer stack. External targets use the OS
@@ -21,18 +22,27 @@ type gateway struct {
 func (g gateway) dial(ctx context.Context, network, address string) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	if len(g.policy.Upstreams) > 0 {
+		if network != "tcp" {
+			return nil, fmt.Errorf("upstream requires UDP association")
+		}
+		return g.chain(ctx, address)
+	}
+	return g.direct(ctx, network, address)
+}
+func (g gateway) direct(ctx context.Context, network, address string) (net.Conn, error) {
 	host, port, e := net.SplitHostPort(address)
 	if e != nil {
 		return nil, e
 	}
-	ips, e := net.DefaultResolver.LookupNetIP(ctx, "ip4", host)
+	ips, e := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 	if e != nil {
 		return nil, e
 	}
-	var last error = fmt.Errorf("no usable IPv4 target")
+	var last error = fmt.Errorf("no usable IP target")
 	for _, ip := range ips {
 		ip = ip.Unmap()
-		if !ip.Is4() || !ip.IsGlobalUnicast() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
+		if !ip.IsGlobalUnicast() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
 			continue
 		}
 		a, e := netip.ParseAddrPort(net.JoinHostPort(ip.String(), port))
@@ -49,7 +59,7 @@ func (g gateway) dial(ctx context.Context, network, address string) (net.Conn, e
 			continue
 		}
 		var d net.Dialer
-		c, e := d.DialContext(ctx, network+"4", a.String())
+		c, e := d.DialContext(ctx, network, a.String())
 		if e == nil {
 			return c, nil
 		}

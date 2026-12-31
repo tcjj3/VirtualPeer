@@ -9,10 +9,25 @@ import (
 var trace bool
 
 func traceTCP(p []byte) {
-	if len(p) < 40 || p[9] != 6 || binary.BigEndian.Uint16(p[6:8])&8191 != 0 {
+	if len(p) < 40 {
 		return
 	}
-	n := int(p[0]&15) * 4
+	n := 40
+	var src, dst netip.Addr
+	if p[0]>>4 == 6 {
+		if p[6] != 6 {
+			return
+		}
+		src = netip.AddrFrom16([16]byte(p[8:24]))
+		dst = netip.AddrFrom16([16]byte(p[24:40]))
+	} else {
+		if p[9] != 6 || binary.BigEndian.Uint16(p[6:8])&8191 != 0 {
+			return
+		}
+		n = int(p[0]&15) * 4
+		src = netip.AddrFrom4([4]byte(p[12:16]))
+		dst = netip.AddrFrom4([4]byte(p[16:20]))
+	}
 	if n < 20 || n+20 > len(p) {
 		return
 	}
@@ -33,7 +48,5 @@ func traceTCP(p []byte) {
 	default:
 		return
 	}
-	src := netip.AddrFrom4([4]byte(p[12:16]))
-	dst := netip.AddrFrom4([4]byte(p[16:20]))
 	log.Printf("TCP %s:%d -> %s:%d %s seq=%d ack=%d", src, binary.BigEndian.Uint16(t), dst, binary.BigEndian.Uint16(t[2:]), label, binary.BigEndian.Uint32(t[4:]), binary.BigEndian.Uint32(t[8:]))
 }

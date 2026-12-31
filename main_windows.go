@@ -40,15 +40,16 @@ func main() {
 func run() error {
 	udp := flag.String("udp", "", "UDP peer:host or peerIP:port=hostIP:port mappings")
 	spec := flag.String("tcp", "", "peer:host pairs, e.g. 18080:8080,11434")
-	subnet := flag.String("subnet", "", "unused aligned private IPv4 /24 through /30 (default 10.253.0.0/30, inferred /24 with custom IPs)")
-	hostIP := flag.String("host", "", "Windows virtual adapter IPv4 list")
-	peerIP := flag.String("peer", "", "virtual peer IPv4 list")
+	subnet := flag.String("subnet", "", "private IPv4 /24-/30 or IPv6 ULA /64-/126")
+	hostIP := flag.String("host", "", "Windows virtual adapter IP list")
+	peerIP := flag.String("peer", "", "virtual peer IP list")
 	test := flag.Bool("test", false, "round trip test and exit")
 	fw := flag.Bool("firewall", false, "manage scoped inbound rules until exit")
 	cleanup := flag.Bool("cleanup-firewall", false, "remove stale managed rule and exit")
 	flag.BoolVar(&trace, "trace", false, "show SYN, SYN-ACK, RST, FIN and pure ACK headers")
 	profile := flag.String("profile", "keep", "VirtualPeer network category: keep, private or public")
 	noUAC := flag.Bool("no-uac", false, "fail if not already elevated instead of requesting UAC")
+	var pol policy
 	var proxies proxyList
 	flag.Var(&proxies, "proxy", "repeat socks5://[peerIP:]port or http://[peerIP:]port")
 	config := flag.String("config", "", "optional JSON file")
@@ -62,7 +63,7 @@ func run() error {
 			return e
 		}
 		*config = path
-		if err := applyConfig(flag.CommandLine, path); err != nil {
+		if err := applyConfig(flag.CommandLine, path, &pol); err != nil {
 			return err
 		}
 	}
@@ -123,19 +124,31 @@ func run() error {
 		return e
 	}
 
-	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "netsh.exe"), "interface", "ipv4", "set", "address", "name="+name, "source=static", "address="+h.String(), "mask="+plan.mask(), "gateway=none", "store=active")
-	if out, e := cmd.CombinedOutput(); e != nil {
-		return fmt.Errorf("netsh: %s %w", out, e)
-	}
-	for _, alias := range plan.hosts[1:] {
-		extra := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "netsh.exe"), "interface", "ipv4", "add", "address", "name="+name, "address="+alias.String(), "mask="+plan.mask(), "skipassource=true", "store=active")
-		if out, err := extra.CombinedOutput(); err != nil {
-			return fmt.Errorf("add %s: %s %w", alias, out, err)
+	tcpFamily, udpFamily := "tcp4", "udp4"
+	if h.Is6() {
+		tcpFamily, udpFamily = "tcp6", "udp6"
+		script := "$ErrorActionPreference='Stop'\n"
+		for i, ip := range plan.hosts {
+			script += fmt.Sprintf("New-NetIPAddress -InterfaceAlias 'VirtualPeer' -AddressFamily IPv6 -IPAddress '%s' -PrefixLength %d -SkipAsSource $%t -PolicyStore ActiveStore | Out-Null\n", ip, plan.network.Bits(), i > 0)
+		}
+		if err := powershell(script); err != nil {
+			return err
+		}
+	} else {
+		cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "netsh.exe"), "interface", "ipv4", "set", "address", "name="+name, "source=static", "address="+h.String(), "mask="+plan.mask(), "gateway=none", "store=active")
+		if out, e := cmd.CombinedOutput(); e != nil {
+			return fmt.Errorf("netsh: %s %w", out, e)
+		}
+		for _, alias := range plan.hosts[1:] {
+			extra := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "netsh.exe"), "interface", "ipv4", "add", "address", "name="+name, "address="+alias.String(), "mask="+plan.mask(), "skipassource=true", "store=active")
+			if out, err := extra.CombinedOutput(); err != nil {
+				return fmt.Errorf("add %s: %s %w", alias, out, err)
+			}
 		}
 	}
 	for _, ip := range plan.hosts {
 		for i := 0; i < 50; i++ {
-			a, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: ip.AsSlice()})
+			a, err := net.ListenTCP(tcpFamily, &net.TCPAddr{IP: ip.AsSlice()})
 			if err == nil {
 				a.Close()
 				break
@@ -153,7 +166,7 @@ func run() error {
 		}
 	}
 	if *test {
-		l, e := net.Listen("tcp4", h.String()+":0")
+		l, e := net.Listen(tcpFamily, net.JoinHostPort(h.String(), "0"))
 		if e != nil {
 			return e
 		}
@@ -165,7 +178,7 @@ func run() error {
 				io.Copy(c, c)
 			}
 		}()
-		u, err := net.ListenUDP("udp4", net.UDPAddrFromAddrPort(netip.AddrPortFrom(h, 0)))
+		u, err := net.ListenUDP(udpFamily, net.UDPAddrFromAddrPort(netip.AddrPortFrom(h, 0)))
 		if err != nil {
 			return err
 		}
@@ -206,7 +219,7 @@ func run() error {
 		log.Println(r.proto, r.front, "->", r.back)
 	}
 	if *test {
-		c, e := net.DialTimeout("tcp4", v.String()+":18081", 5*time.Second)
+		c, e := net.DialTimeout(tcpFamily, net.JoinHostPort(v.String(), "18081"), 5*time.Second)
 		if e != nil {
 			return fmt.Errorf("A: %w", e)
 		}
@@ -223,7 +236,7 @@ func run() error {
 			return fmt.Errorf("bad echo")
 		}
 		log.Println("PASS round trip TCP")
-		uc, err := net.Dial("udp4", v.String()+":18081")
+		uc, err := net.Dial(udpFamily, net.JoinHostPort(v.String(), "18081"))
 		if err != nil {
 			return err
 		}
@@ -244,7 +257,7 @@ func run() error {
 		return nil
 	}
 	for _, ep := range endpoints {
-		g := gateway{nets[ep.addr.Addr()], plan, ep.addr.Addr()}
+		g := gateway{pol, nets[ep.addr.Addr()], plan, ep.addr.Addr()}
 		l, err := g.start(ep)
 		if err != nil {
 			return err

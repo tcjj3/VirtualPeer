@@ -22,8 +22,8 @@ func planAddresses(subnet, host, peer string) (addressPlan, error) {
 			return netip.Addr{}, nil
 		}
 		a, e := netip.ParseAddr(s)
-		if e != nil || !a.Is4() || !a.IsPrivate() {
-			return netip.Addr{}, fmt.Errorf("expected private IPv4 address, got %q", s)
+		if e != nil || a.Zone() != "" || a.Is4In6() || !a.IsPrivate() {
+			return netip.Addr{}, fmt.Errorf("expected private IPv4 or IPv6 ULA address, got %q", s)
 		}
 		return a, nil
 	}
@@ -40,14 +40,18 @@ func planAddresses(subnet, host, peer string) (addressPlan, error) {
 			a = p.peer
 		}
 		if a.IsValid() {
-			p.network = netip.PrefixFrom(a, 24).Masked()
+			bits := 24
+			if a.Is6() {
+				bits = 64
+			}
+			p.network = netip.PrefixFrom(a, bits).Masked()
 		} else {
 			p.network = netip.MustParsePrefix("10.253.0.0/30")
 		}
 	} else {
 		n, e := netip.ParsePrefix(subnet)
-		if e != nil || !n.Addr().Is4() || !n.Addr().IsPrivate() || n != n.Masked() || n.Bits() < 24 || n.Bits() > 30 {
-			return p, fmt.Errorf("expected aligned private IPv4 subnet /24 to /30, got %q", subnet)
+		if e != nil || !n.Addr().IsPrivate() || n.Addr().Is4In6() || n != n.Masked() || (n.Addr().Is4() && (n.Bits() < 24 || n.Bits() > 30)) || (n.Addr().Is6() && (n.Bits() < 64 || n.Bits() > 126)) {
+			return p, fmt.Errorf("expected aligned private IPv4 /24 to /30 or IPv6 ULA /64 to /126, got %q", subnet)
 		}
 		p.network = n
 	}
@@ -69,7 +73,7 @@ func planAddresses(subnet, host, peer string) (addressPlan, error) {
 		return p, fmt.Errorf("host and peer must be different")
 	}
 	for _, a := range []netip.Addr{p.host, p.peer} {
-		if !p.network.Contains(a) || a == p.network.Addr() || !p.network.Contains(a.Next()) {
+		if !p.network.Contains(a) || a == p.network.Addr() || (a.Is4() && !p.network.Contains(a.Next())) {
 			return p, fmt.Errorf("%s is not a usable host in %s", a, p.network)
 		}
 	}

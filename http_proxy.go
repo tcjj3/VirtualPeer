@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"io"
 	"net"
 	"net/http"
@@ -23,6 +24,11 @@ func (g gateway) httpServe(l net.Listener) {
 	tr := &http.Transport{DialContext: func(ctx context.Context, _, s string) (net.Conn, error) { return g.dial(ctx, "tcp", s) }, DisableCompression: true, DisableKeepAlives: true, ResponseHeaderTimeout: 30 * time.Second}
 	srv := http.Server{ReadHeaderTimeout: 12 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 65536}
 	srv.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if a := g.policy.Auth; a != nil && subtle.ConstantTimeCompare([]byte(r.Header.Get("Proxy-Authorization")), []byte(a.basic())) != 1 {
+			w.Header().Set("Proxy-Authenticate", `Basic realm="VirtualPeer"`)
+			http.Error(w, "proxy authentication required", 407)
+			return
+		}
 		if r.Method == http.MethodConnect {
 			if _, _, e := net.SplitHostPort(r.Host); e != nil {
 				http.Error(w, "CONNECT requires host:port", 400)

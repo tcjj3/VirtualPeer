@@ -28,11 +28,35 @@ Run one command at a time. The first starts two proxies on the first peer. The s
 
 Use socks5:// or http:// with a port or a configured peer IP and port. Each endpoint has one protocol. HTTP supports absolute HTTP requests and CONNECT tunnels without TLS interception. Native SOCKS5 supports CONNECT and UDP ASSOCIATE. The UDP client must use the returned peer address and dynamic port while keeping its TCP control connection open. No need for -udp. Static -tcp forwarding to a third-party SOCKS server does not rewrite its replies.
 
-Only configured host clients are accepted. No proxy authentication, IPv6, SOCKS BIND or SOCKS fragmentation. Use on a trusted PC. Configured host targets use the peer stack and require backend firewall access. Other unicast IPv4 targets use the OS directly with system DNS, without chaining an existing proxy. Loopback and virtual peer destinations are excluded. The firewall option only manages static backend mappings.
+## Authentication, upstreams and IPv6
+
+```cmd
+VirtualPeer.exe -config authenticated.example.json
+VirtualPeer.exe -config upstream.example.json
+VirtualPeer.exe -config ipv6.example.json
+VirtualPeer.exe -subnet fd66:42::/64 -test -firewall
+```
+
+Each command is independent. Use a trusted configuration. Authentication is optional and applies to all native listeners, not static port forwarding. The authenticated example requires VP_PASSWORD in the elevated process. It uses SOCKS5 username/password and HTTP Basic. Both are plaintext on the proxy link. A password field may replace passwordEnv in a protected local file. Only VP_ names are accepted. Never commit secrets.
+
+The upstream example uses a SOCKS5 server on the Windows virtual host at 10.66.0.1:10808. Enable inbound access from the peer for that service. The firewall switch manages only static routes. The upstreams array is ordered from nearest to farthest. HTTP hops require CONNECT and SOCKS5 hops require CONNECT. Each hop can include its own auth object. Failed chains never fall back to a direct target connection. UDP supports direct mode or one SOCKS5 hop whose relay uses the control server IP or an unspecified address. HTTP and multi-hop chains reject UDP ASSOCIATE. No SOCKS BIND or SOCKS fragmentation.
+
+Choose one virtual address family per run. IPv6 accepts a ULA /64 through /126 and defaults to /64 for custom IPv6 addresses. Use brackets around IPv6 endpoints with ports. External proxy targets can be IPv4 or IPv6 regardless of the virtual family. Clients must use a configured host address. The direct path excludes loopback and virtual peer addresses.
+
+```json
+{
+  "proxies": ["socks5://1080", "http://8080"],
+  "auth": {"username": "local", "passwordEnv": "VP_PASSWORD"},
+  "upstreams": [
+    {"url": "socks5://10.253.0.1:10808"},
+    {"url": "http://proxy.example:3128", "auth": {"username": "user", "passwordEnv": "VP_HOP_PASSWORD"}}
+  ]
+}
+```
 
 ## Multiple addresses and UDP
 
-Use comma-separated IPv4 addresses in the same private subnet. One host serves all peers. Equal-length lists pair in order. With other list sizes use explicit peerIP:port=hostIP:port rules. Quote lists in PowerShell. Each peer has its own network stack. Additional Windows addresses use SkipAsSource.
+Use comma-separated IP addresses in the same private subnet. One host serves all peers. Equal-length lists pair in order. With other list sizes use explicit peerIP:port=hostIP:port rules. Quote lists in PowerShell. Each peer has its own network stack. Additional Windows addresses use SkipAsSource.
 
 ```cmd
 VirtualPeer.exe -tcp 1080:10808 -udp 1080:10808 -firewall
@@ -60,7 +84,7 @@ Windows connects to `10.253.0.2`, which belongs to the gVisor stack behind Wintu
 | Option | Behavior |
 |---|---|
 | `-tcp` | Comma-separated mappings, default 8080 |
-| `-subnet` | Unused private IPv4 /24–/30, default 10.253.0.0/30 |
+| `-subnet` | Private IPv4 /24–/30 or IPv6 ULA /64–/126, default 10.253.0.0/30 |
 | `-firewall` | Allow only peer-to-host TCP or UDP on mapped backend ports through VirtualPeer |
 | `-profile keep` | Default. Choose private or public to change the virtual network category. The change may persist |
 | `-test` | TCP and UDP echo on the first pair instead of configured mappings |
