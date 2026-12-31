@@ -17,6 +17,15 @@ curl.exe --noproxy "*" http://10.253.0.2:18000/
 
 The syntax is `peerPort:hostPort`. A single number maps a port to itself. For an existing SOCKS5 server on port 10810, configure the client to use `10.253.0.2:10810`. VirtualPeer forwards TCP, including SOCKS5 CONNECT. It does not provide a proxy server or relay UDP.
 
+## Custom IPv4 addresses
+
+Choose an unused private subnet. `-host` is the Windows interface and backend address. Clients connect to `-peer`. Either option alone infers a /24, as does specifying both without a subnet. The host defaults to the first usable address and the peer to the second, swapping if needed. Use an aligned `-subnet` from /24 through /30 to choose the mask. Both addresses must be usable in that subnet. Without address flags the original /30 is unchanged. The example maps 172.29.42.99:10810 to 172.29.42.10:10810.
+
+```cmd
+VirtualPeer.exe -host 172.29.42.10 -peer 172.29.42.99 -tcp 8000,10810 -profile private
+VirtualPeer.exe -peer 192.168.240.88 -test -firewall
+```
+
 ## How it works
 
 Windows connects to `10.253.0.2`, which belongs to the gVisor stack behind Wintun. That stack opens a second connection back to Windows at `10.253.0.1`. The backend sees the peer address. A listener bound only to `127.0.0.1` cannot accept this connection. Prefer binding to the virtual IP over exposing a wildcard listener on public networks.
@@ -24,7 +33,7 @@ Windows connects to `10.253.0.2`, which belongs to the gVisor stack behind Wintu
 | Option | Behavior |
 |---|---|
 | `-tcp` | Comma-separated mappings, default 8080 |
-| `-subnet` | Unused private IPv4 /30, default 10.253.0.0/30 |
+| `-subnet` | Unused private IPv4 /24–/30, default 10.253.0.0/30 |
 | `-firewall` | Allow only peer-to-host TCP on mapped backend ports through VirtualPeer |
 | `-profile keep` | Default. Choose private or public to change the virtual network category. The change may persist |
 | `-test` | Temporary echo test instead of configured mappings |

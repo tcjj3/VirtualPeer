@@ -19,7 +19,11 @@ func (c client) Dial(network, addr string) (net.Conn, error) {
 	return c.ns.DialContextTCPAddrPort(ctx, netip.MustParseAddrPort(addr))
 }
 func TestSocks(t *testing.T) {
-	h, v := netip.MustParseAddr("10.253.0.1"), netip.MustParseAddr("10.253.0.2")
+	plan, err := planAddresses("", "172.29.42.10", "172.29.42.99")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, v := plan.host, plan.peer
 	a, host, e := netstack.CreateNetTUN([]netip.Addr{h}, nil, 1420)
 	if e != nil {
 		t.Fatal(e)
@@ -53,7 +57,7 @@ func TestSocks(t *testing.T) {
 		if !check("\x05\x01\x00\x03\x0bexample.org\x01\xbb") {
 			return
 		}
-		c.Write([]byte{5, 0, 0, 1, 10, 253, 0, 1, 1, 2})
+		c.Write([]byte{5, 0, 0, 1, 172, 29, 42, 10, 1, 2})
 		if check("hello") {
 			c.Write([]byte("world"))
 		}

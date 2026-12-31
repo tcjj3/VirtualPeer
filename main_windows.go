@@ -39,7 +39,9 @@ func main() {
 }
 func run() error {
 	spec := flag.String("tcp", "8080", "peer:host pairs, e.g. 18080:8080,11434")
-	subnet := flag.String("subnet", "10.253.0.0/30", "unused private IPv4 /30")
+	subnet := flag.String("subnet", "", "unused aligned private IPv4 /24 through /30 (default 10.253.0.0/30, inferred /24 with custom IPs)")
+	hostIP := flag.String("host", "", "Windows virtual adapter IPv4")
+	peerIP := flag.String("peer", "", "virtual peer IPv4 for clients")
 	test := flag.Bool("test", false, "round trip test and exit")
 	fw := flag.Bool("firewall", false, "manage scoped inbound TCP rule until exit")
 	cleanup := flag.Bool("cleanup-firewall", false, "remove stale managed rule and exit")
@@ -47,6 +49,10 @@ func run() error {
 	profile := flag.String("profile", "keep", "VirtualPeer network category: keep, private or public")
 	noUAC := flag.Bool("no-uac", false, "fail if not already elevated instead of requesting UAC")
 	flag.Parse()
+	plan, planErr := planAddresses(*subnet, *hostIP, *peerIP)
+	if !*cleanup && planErr != nil {
+		return planErr
+	}
 	pauseAfter = *test || *cleanup
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		if uacChild || *noUAC {
@@ -68,20 +74,15 @@ func run() error {
 	if e != nil {
 		return e
 	}
-	p, e := netip.ParsePrefix(*subnet)
-	if e != nil || !p.Addr().Is4() || !p.Addr().IsPrivate() || p.Bits() != 30 || p != p.Masked() {
-		return fmt.Errorf("use an aligned private /30")
-	}
-	h := p.Addr().Next()
-	v := h.Next()
+	h, v := plan.host, plan.peer
 	addrs, e := net.InterfaceAddrs()
 	if e != nil {
 		return e
 	}
 	for _, a := range addrs {
 		q, err := netip.ParsePrefix(a.String())
-		if err == nil && q.Contains(v) {
-			return fmt.Errorf("subnet already in use, change -subnet")
+		if err == nil && q.Overlaps(plan.network) {
+			return fmt.Errorf("%s overlaps local interface %s; choose another subnet", plan.network, q)
 		}
 	}
 	const name = "VirtualPeer"
@@ -100,7 +101,7 @@ func run() error {
 		return e
 	}
 	errs := link(dev, nsdev)
-	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "netsh.exe"), "interface", "ipv4", "set", "address", "name="+name, "source=static", "address="+h.String(), "mask=255.255.255.252", "gateway=none", "store=active")
+	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "netsh.exe"), "interface", "ipv4", "set", "address", "name="+name, "source=static", "address="+h.String(), "mask="+plan.mask(), "gateway=none", "store=active")
 	if out, e := cmd.CombinedOutput(); e != nil {
 		return fmt.Errorf("netsh: %s %w", out, e)
 	}
@@ -115,7 +116,7 @@ func run() error {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	log.Println("Host", h, "Peer", v)
+	log.Println("Host", h, "Peer", v, "Network", plan.network)
 	if cat != "" {
 		if err := powershell(profileScript(cat, h)); err != nil {
 			return fmt.Errorf("profile change failed: %w", err)
