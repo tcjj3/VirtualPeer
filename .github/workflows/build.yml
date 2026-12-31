@@ -30,6 +30,9 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 8
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: VirtualPeer-win64
@@ -47,6 +50,11 @@ jobs:
             Start-Sleep -Seconds 2
           }
           exit 0
+      - name: Force termination and inspect residual state
+        shell: pwsh
+        run: |
+          Set-Location unpack/VirtualPeer
+          & "$env:GITHUB_WORKSPACE/scripts/crash-test.ps1"
   release:
     needs: [verify, windows]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
