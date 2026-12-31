@@ -15,7 +15,20 @@ VirtualPeer.exe -tcp 18000:8000,10810 -firewall
 curl.exe --noproxy "*" http://10.253.0.2:18000/
 ```
 
-The syntax is `peerPort:hostPort`. A single number maps a port to itself. For an existing SOCKS5 server on port 10810, configure the client to use `10.253.0.2:10810`. VirtualPeer forwards TCP, including SOCKS5 CONNECT. It does not implement SOCKS5 UDP ASSOCIATE.
+The syntax is `peerPort:hostPort`. A single number maps a port to itself. For an existing SOCKS5 server on port 10810, configure the client to use `10.253.0.2:10810`. VirtualPeer forwards TCP, including SOCKS5 CONNECT.
+
+## Native proxy listeners and optional JSON
+
+```cmd
+VirtualPeer.exe -proxy socks5://1080 -proxy http://8080
+VirtualPeer.exe -config virtualpeer.example.json
+```
+
+Run one command at a time. The first starts two proxies on the first peer. The second reads the included [example](virtualpeer.example.json). Double-click start-config.cmd to create virtualpeer.json once and run it. Edit that copy and restart. Explicit CLI flags override JSON. Passing -proxy replaces the entire proxies list. Use comma-separated strings for addresses and port mappings and an array for proxies. A proxy-only configuration has no implicit TCP mapping.
+
+Use socks5:// or http:// with a port or a configured peer IP and port. Each endpoint has one protocol. HTTP supports absolute HTTP requests and CONNECT tunnels without TLS interception. Native SOCKS5 supports CONNECT and UDP ASSOCIATE. The UDP client must use the returned peer address and dynamic port while keeping its TCP control connection open. No need for -udp. Static -tcp forwarding to a third-party SOCKS server does not rewrite its replies.
+
+Only configured host clients are accepted. No proxy authentication, IPv6, SOCKS BIND or SOCKS fragmentation. Use on a trusted PC. Configured host targets use the peer stack and require backend firewall access. Other unicast IPv4 targets use the OS directly with system DNS, without chaining an existing proxy. Loopback and virtual peer destinations are excluded. The firewall option only manages static backend mappings.
 
 ## Multiple addresses and UDP
 

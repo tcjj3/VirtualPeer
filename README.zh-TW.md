@@ -15,7 +15,20 @@ VirtualPeer.exe -tcp 18000:8000,10810 -firewall
 curl.exe --noproxy "*" http://10.253.0.2:18000/
 ```
 
-對應格式為「虛擬連接埠:實際連接埠」，單一數字表示相同連接埠。若已有 SOCKS5 服務，可將用戶端的 Proxy 設為 10.253.0.2:10810。支援 TCP CONNECT，不處理 SOCKS5 UDP ASSOCIATE 協商。
+對應格式為「虛擬連接埠:實際連接埠」，單一數字表示相同連接埠。若已有 SOCKS5 服務，可將用戶端的 Proxy 設為 10.253.0.2:10810。
+
+## 內建代理與選用 JSON 設定檔
+
+```cmd
+VirtualPeer.exe -proxy socks5://1080 -proxy http://8080
+VirtualPeer.exe -config virtualpeer.example.json
+```
+
+兩行指令分開執行。第一行會在首個 peer 啟動兩個代理。第二行讀取[範例設定](virtualpeer.example.json)。按兩下 start-config.cmd，首次執行會複製為 virtualpeer.json，編輯副本後重新啟動。命令列明確指定的參數優先，-proxy 會取代整份 proxies 清單。位址與對應使用逗號分隔的字串，代理使用陣列。僅啟動代理時不會預設轉送 TCP 8080。
+
+每個監聽端點指定一種通訊協定。HTTP 支援一般要求與 HTTPS CONNECT 通道，不解密 TLS。內建 SOCKS5 支援 CONNECT 和 UDP ASSOCIATE。用戶端須維持 TCP 控制連線，將資料送往協商取得的虛擬 IP 及動態 UDP 連接埠，無需另加 -udp。以 -tcp 轉送第三方 SOCKS 服務時不會改寫協商結果。
+
+只接受已設定的 host 位址，免驗證，限可信任的電腦使用。存取虛擬 host 使用獨立通訊協定堆疊，後端須允許連入。其他單播 IPv4 目標透過系統 DNS 及本機直接連線，不串接現有代理。不支援回送位址、虛擬 peer 目標、IPv6、SOCKS BIND 或 SOCKS 分片。-firewall 僅管理靜態對應的後端連接埠。
 
 ## 多重位址與 UDP
 

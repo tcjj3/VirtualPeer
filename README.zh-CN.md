@@ -15,7 +15,20 @@ VirtualPeer.exe -tcp 18000:8000,10810 -firewall
 curl.exe --noproxy "*" http://10.253.0.2:18000/
 ```
 
-映射格式为「虚拟端口:实际端口」，单个数字表示同端口。已有 SOCKS5 服务可将客户端代理设成 10.253.0.2:10810。支持 TCP CONNECT，不处理 SOCKS5 UDP ASSOCIATE 协商。
+映射格式为「虚拟端口:实际端口」，单个数字表示同端口。已有 SOCKS5 服务可将客户端代理设成 10.253.0.2:10810。
+
+## 原生代理与可选 JSON 配置
+
+```cmd
+VirtualPeer.exe -proxy socks5://1080 -proxy http://8080
+VirtualPeer.exe -config virtualpeer.example.json
+```
+
+两条命令分别运行。第一条在首个 peer 启动两个代理。第二条读取[示例配置](virtualpeer.example.json)。双击 start-config.cmd 会在首次启动时复制为 virtualpeer.json，编辑副本后重启即可。命令行显式参数优先，传入 -proxy 会替换配置中的整个 proxies 列表。地址和映射使用逗号分隔的字符串，代理使用数组。只启动代理时不默认转发 TCP 8080。
+
+每个监听端口指定一种协议。HTTP 支持普通请求与 HTTPS CONNECT 隧道，不解密 TLS。原生 SOCKS5 支持 CONNECT 和 UDP ASSOCIATE。客户端须保持 TCP 控制连接，向协商返回的虚拟 IP 和动态 UDP 端口发送数据，无需另加 -udp。使用 -tcp 转发第三方 SOCKS 服务时不会改写协商结果。
+
+仅接受已配置的 host 地址，免认证，仅在可信电脑上使用。访问虚拟 host 走独立协议栈，需后端允许入站。其他单播 IPv4 目标走系统 DNS 和本机直连出口，不串联已有代理。不支持回环地址、虚拟 peer 目标、IPv6、SOCKS BIND 或 SOCKS 分片。-firewall 仅管理静态映射的后端端口。
 
 ## 多地址与 UDP
 

@@ -49,7 +49,23 @@ func run() error {
 	flag.BoolVar(&trace, "trace", false, "show SYN, SYN-ACK, RST, FIN and pure ACK headers")
 	profile := flag.String("profile", "keep", "VirtualPeer network category: keep, private or public")
 	noUAC := flag.Bool("no-uac", false, "fail if not already elevated instead of requesting UAC")
+	var proxies proxyList
+	flag.Var(&proxies, "proxy", "repeat socks5://[peerIP:]port or http://[peerIP:]port")
+	config := flag.String("config", "", "optional JSON file")
 	flag.Parse()
+	if flag.NArg() != 0 {
+		return fmt.Errorf("unexpected arguments: %v", flag.Args())
+	}
+	if *config != "" && !*cleanup {
+		path, e := filepath.Abs(*config)
+		if e != nil {
+			return e
+		}
+		*config = path
+		if err := applyConfig(flag.CommandLine, path); err != nil {
+			return err
+		}
+	}
 	plan, planErr := topologyFor(*subnet, *hostIP, *peerIP)
 	if !*cleanup && planErr != nil {
 		return planErr
@@ -59,7 +75,7 @@ func run() error {
 		if uacChild || *noUAC {
 			return fmt.Errorf("administrator rights required")
 		}
-		return launchAdmin()
+		return launchAdmin(*config)
 	}
 	cat, err := profileName(*profile)
 	if err != nil {
@@ -72,9 +88,10 @@ func run() error {
 		return clearRule()
 	}
 	var routes []mapping
+	var endpoints []endpoint
 	if !*test {
 		var err error
-		routes, err = mappings(plan, *spec, *udp)
+		routes, endpoints, err = listeners(plan, proxies, *spec, *udp)
 		if err != nil {
 			return err
 		}
@@ -163,7 +180,7 @@ func run() error {
 		f := netip.AddrPortFrom(v, 18081)
 		routes = []mapping{{"TCP", f, l.Addr().(*net.TCPAddr).AddrPort()}, {"UDP", f, u.LocalAddr().(*net.UDPAddr).AddrPort()}}
 	}
-	if *fw {
+	if *fw && len(routes) > 0 {
 		log.Print("Firewall: scoped to VirtualPeer endpoints")
 		defer func() {
 			if err := clearRule(); err != nil {
@@ -225,6 +242,15 @@ func run() error {
 		}
 		log.Println("PASS round trip UDP")
 		return nil
+	}
+	for _, ep := range endpoints {
+		g := gateway{nets[ep.addr.Addr()], plan, ep.addr.Addr()}
+		l, err := g.start(ep)
+		if err != nil {
+			return err
+		}
+		defer l.Close()
+		log.Printf("Proxy %s://%s (host clients only)", ep.kind, ep.addr)
 	}
 	log.Println("Ready. Ctrl+C to stop.")
 	select {

@@ -1,13 +1,23 @@
+## 1.6.0 · Native proxy listeners and optional JSON
+
+Download **VirtualPeer-1.6.0-win64.zip** for Windows x64. Try `VirtualPeer.exe -proxy socks5://1080 -proxy http://8080` or run start-config.cmd for the four-listener example.
+
+* Native SOCKS5 CONNECT and UDP ASSOCIATE with dynamically allocated ports tied to the TCP control session.
+* HTTP proxy and HTTPS CONNECT tunneling. Multiple listeners can coexist with static TCP and UDP mappings.
+* Optional JSON configuration, command-line overrides and endpoint conflict checks.
+
+IPv4 only. These local proxies are unauthenticated and use direct egress for external destinations. No upstream proxy chaining, BIND or SOCKS fragmentation.
+
 ## 1.5.0 · Multiple hosts, peers and UDP
 
-Download **VirtualPeer-1.5.0-win64.zip** for Windows x64.
+
 
 * Use comma-separated host and peer addresses with independent peer stacks.
 * Map TCP and UDP separately, including explicit peerIP:port=hostIP:port routes.
 * Scope firewall rules by protocol, host, peer and backend ports.
 * Run check.cmd to verify TCP and UDP echo on the first pair.
 
-UDP is static unicast forwarding. SOCKS5 UDP ASSOCIATE negotiation is not implemented.
+Static UDP mappings forward unicast datagrams.
 
 ## 1.4.0 · Custom IPv4 addresses
 

@@ -11,7 +11,7 @@ import (
 
 const childMarker = "--vp-uac-child"
 
-func launchAdmin() error {
+func launchAdmin(config string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -19,6 +19,9 @@ func launchAdmin() error {
 	args := []string{childMarker}
 	for _, arg := range os.Args[1:] {
 		args = append(args, windows.EscapeArg(arg))
+	}
+	if config != "" {
+		args = append(args, windows.EscapeArg("-config="+config))
 	}
 	ptr := windows.StringToUTF16Ptr
 	runtime.LockOSThread()
