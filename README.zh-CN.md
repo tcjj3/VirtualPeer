@@ -88,6 +88,12 @@ VirtualPeer.exe -peer 192.168.240.88 -test -firewall
 * 在管理员窗口按 Ctrl+C 停止。异常退出后可用 VirtualPeer.exe -cleanup-firewall 清理程序创建的规则。
 * 没有 A accepted 就查客户端代理和路由。B failed 查后端监听和入站规则。B connected 后再查应用协议。
 
+## 异常退出与恢复
+
+使用 -firewall 创建规则时，会有第二个 VirtualPeer.exe 等待管道关闭。结束主进程后，它清理程序管理的防火墙规则并自行退出，不注册系统服务、启动项或计划任务。若两者一起被杀或突然断电，规则可能留到下次以管理员权限启动时清理，即使下次未带 -firewall 也会检查。单实例锁防止清理期间新旧进程互相干扰。停用程序后可手动运行 `VirtualPeer.exe -cleanup-firewall`。
+
+不卸载共享 Wintun 驱动，不删除 Windows 网络历史，不回滚明确设置的网络类别，不清理手动创建的规则。
+
 ## 构建
 
 Linux 下准备 Go 1.24.5 或兼容版本、curl、zip、unzip 和 sha256sum。运行 `go test ./...` 和 `bash scripts/package.sh`。脚本校验 Wintun 压缩包并将成品写入 dist。可设置 WINTUN_ZIP 指向本地文件。驱动、UAC 和防火墙需在 Windows 实测。

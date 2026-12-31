@@ -21,6 +21,9 @@ var uacChild bool
 var pauseAfter bool
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == guardArg {
+		os.Exit(guardMain())
+	}
 	uacChild = len(os.Args) > 1 && os.Args[1] == childMarker
 	if uacChild {
 		os.Args = append(os.Args[:1], os.Args[2:]...)
@@ -37,7 +40,7 @@ func main() {
 		os.Exit(1)
 	}
 }
-func run() error {
+func run() (result error) {
 	udp := flag.String("udp", "", "UDP peer:host or peerIP:port=hostIP:port mappings")
 	spec := flag.String("tcp", "", "peer:host pairs, e.g. 18080:8080,11434")
 	subnet := flag.String("subnet", "", "private IPv4 /24-/30 or IPv6 ULA /64-/126")
@@ -78,6 +81,11 @@ func run() error {
 		}
 		return launchAdmin(*config)
 	}
+	lock, err := instanceLock()
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(lock)
 	cat, err := profileName(*profile)
 	if err != nil {
 		return err
@@ -87,6 +95,15 @@ func run() error {
 			return fmt.Errorf("stop VirtualPeer before cleanup")
 		}
 		return clearRule()
+	}
+	if _, err := net.InterfaceByName("VirtualPeer"); err == nil {
+		return fmt.Errorf("VirtualPeer adapter already exists")
+	}
+	if hasManagedRules() {
+		log.Print("Recovering previous firewall rules")
+		if err := clearRule(); err != nil {
+			return err
+		}
 	}
 	var routes []mapping
 	var endpoints []endpoint
@@ -195,12 +212,19 @@ func run() error {
 	}
 	if *fw && len(routes) > 0 {
 		log.Print("Firewall: scoped to VirtualPeer endpoints")
+		guard, err := startGuard(lock)
+		if err != nil {
+			return err
+		}
 		defer func() {
-			if err := clearRule(); err != nil {
+			if err := guard.finish(); err != nil {
 				log.Print(err)
+				if result == nil {
+					result = err
+				}
 			}
 		}()
-		if err := powershell(firewallFor(routes)); err != nil {
+		if err := runPS(firewallFor(routes), guard.pipe); err != nil {
 			return err
 		}
 	}

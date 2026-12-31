@@ -1,6 +1,15 @@
+## 1.7.1 · Recover managed firewall rules after unexpected exits
+
+Download **VirtualPeer-1.7.1-win64.zip** for Windows x64.
+
+* A short-lived companion process handles firewall cleanup even after the main process is force-stopped.
+* The next elevated run checks for stale rules after a full process-tree termination or power loss.
+* Windows CI checks adapter, IP, route and firewall state during crash recovery.
+* No service or scheduled task is installed. Shared drivers and network history are retained.
+
 ## 1.7.0 · Proxy authentication, upstream chaining and IPv6
 
-Download **VirtualPeer-1.7.0-win64.zip** for Windows x64.
+
 
 * Optional SOCKS5 username/password and HTTP Basic authentication on native listeners.
 * Ordered HTTP CONNECT and SOCKS5 TCP chains with independent credentials. No direct fallback.

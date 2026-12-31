@@ -28,7 +28,33 @@ if (@(Get-VPRules).Count -ne 2) {throw 'Missing startup rules'}
 $null = Measure-VP
 Stop-Process -Id $p.Id -Force
 $p.WaitForExit()
-Start-Sleep -Seconds 8
-$left = Measure-VP
-Write-Host "Baseline after force stop: $left"
-if ($left) { & $exe -cleanup-firewall -no-uac }
+function Assert-Clean {
+  for ($i = 0; $i -lt 20; $i++) {
+    Start-Sleep -Seconds 1
+    if ((Measure-VP) -eq 0) {return}
+  }
+  throw 'Residual resources after termination'
+}
+Assert-Clean
+Write-Host 'PASS forced exit cleanup'
+$p = Start-VP '-firewall'
+$line = (Select-String -Path vp-err.log -Pattern 'Firewall guard PID (\d+)').Matches
+if (!$line) {throw 'No guard PID'}
+$guardPid = [int]$line[0].Groups[1].Value
+$child = Get-CimInstance Win32_Process -Filter "ProcessId=$guardPid"
+if ($child.ParentProcessId -ne $p.Id -or $child.Name -ne 'VirtualPeer.exe') {throw 'Unexpected guard owner'}
+Stop-Process -Id $guardPid -Force
+Stop-Process -Id $p.Id -Force
+$p.WaitForExit()
+Start-Sleep -Seconds 3
+if (@(Get-VPRules).Count -ne 2) {throw 'Expected stale test rules'}
+$null = Measure-VP
+$p = Start-VP ''
+try {
+  if (@(Get-VPRules).Count -ne 0) {throw 'Rules left after restart without -firewall'}
+  Write-Host 'PASS restart recovery'
+} finally {
+  Stop-Process -Id $p.Id -Force
+  $p.WaitForExit()
+}
+Assert-Clean

@@ -95,6 +95,12 @@ Windows connects to `10.253.0.2`, which belongs to the gVisor stack behind Wintu
 
 **Troubleshooting.** No A accepted? Check client proxy settings and routing. B failed? Check the listener address, port, firewall profile and explicit blocks. B connected? Test the application protocol. A successful client TCP handshake alone only proves the first leg.
 
+## Unexpected exits
+
+When VirtualPeer installs firewall rules, a second VirtualPeer.exe waits on a pipe. Closing the app or killing only the main process signals the helper to remove managed rules and exit. It does not install a service, startup entry or task. If both processes stop or power fails, stale rules may remain until the next elevated launch, even one without -firewall. To clean them manually with the app stopped, run `VirtualPeer.exe -cleanup-firewall`. A single-instance lock prevents overlap during cleanup.
+
+This does not uninstall the shared Wintun driver, delete Windows network history, reverse explicit profile choices or change manual rules. A hard shutdown cannot be cleaned while the machine is off.
+
 ## Build and test
 
 Use Linux or a Bash environment with Go 1.24.5 or compatible, curl, zip, unzip and sha256sum. Run `go test ./...`, then `bash scripts/package.sh`. The script verifies the pinned Wintun archive and writes the x64 ZIP and checksum under dist. Set WINTUN_ZIP to reuse a local archive. Tests use paired userspace stacks. Check UAC, firewall and driver behavior on Windows.

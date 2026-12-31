@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"golang.org/x/sys/windows"
 	"log"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -12,7 +13,8 @@ import (
 	"time"
 )
 
-func powershell(script string) error {
+func powershell(script string) error { return runPS(script, nil) }
+func runPS(script string, life *os.File) error {
 	sys, e := windows.GetSystemDirectory()
 	if e != nil {
 		return e
@@ -23,6 +25,14 @@ func powershell(script string) error {
 	cmd.Stdin = strings.NewReader(script)
 	cmd.Dir = sys
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+	if life != nil {
+		h := windows.Handle(life.Fd())
+		if err := windows.SetHandleInformation(h, windows.HANDLE_FLAG_INHERIT, windows.HANDLE_FLAG_INHERIT); err != nil {
+			return err
+		}
+		defer windows.SetHandleInformation(h, windows.HANDLE_FLAG_INHERIT, 0)
+		cmd.SysProcAttr.AdditionalInheritedHandles = []syscall.Handle{syscall.Handle(h)}
+	}
 	out, e := cmd.CombinedOutput()
 	if len(out) > 0 {
 		log.Println(strings.TrimSpace(string(out)))
