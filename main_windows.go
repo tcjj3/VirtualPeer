@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"golang.org/x/sys/windows"
 	"golang.zx2c4.com/wireguard/tun"
-	"golang.zx2c4.com/wireguard/tun/netstack"
+
 	"io"
 	"log"
 	"net"
@@ -38,18 +38,19 @@ func main() {
 	}
 }
 func run() error {
-	spec := flag.String("tcp", "8080", "peer:host pairs, e.g. 18080:8080,11434")
+	udp := flag.String("udp", "", "UDP peer:host or peerIP:port=hostIP:port mappings")
+	spec := flag.String("tcp", "", "peer:host pairs, e.g. 18080:8080,11434")
 	subnet := flag.String("subnet", "", "unused aligned private IPv4 /24 through /30 (default 10.253.0.0/30, inferred /24 with custom IPs)")
-	hostIP := flag.String("host", "", "Windows virtual adapter IPv4")
-	peerIP := flag.String("peer", "", "virtual peer IPv4 for clients")
+	hostIP := flag.String("host", "", "Windows virtual adapter IPv4 list")
+	peerIP := flag.String("peer", "", "virtual peer IPv4 list")
 	test := flag.Bool("test", false, "round trip test and exit")
-	fw := flag.Bool("firewall", false, "manage scoped inbound TCP rule until exit")
+	fw := flag.Bool("firewall", false, "manage scoped inbound rules until exit")
 	cleanup := flag.Bool("cleanup-firewall", false, "remove stale managed rule and exit")
 	flag.BoolVar(&trace, "trace", false, "show SYN, SYN-ACK, RST, FIN and pure ACK headers")
 	profile := flag.String("profile", "keep", "VirtualPeer network category: keep, private or public")
 	noUAC := flag.Bool("no-uac", false, "fail if not already elevated instead of requesting UAC")
 	flag.Parse()
-	plan, planErr := planAddresses(*subnet, *hostIP, *peerIP)
+	plan, planErr := topologyFor(*subnet, *hostIP, *peerIP)
 	if !*cleanup && planErr != nil {
 		return planErr
 	}
@@ -70,9 +71,13 @@ func run() error {
 		}
 		return clearRule()
 	}
-	m, e := rules(*spec)
-	if e != nil {
-		return e
+	var routes []mapping
+	if !*test {
+		var err error
+		routes, err = mappings(plan, *spec, *udp)
+		if err != nil {
+			return err
+		}
 	}
 	h, v := plan.host, plan.peer
 	addrs, e := net.InterfaceAddrs()
@@ -96,27 +101,35 @@ func run() error {
 	defer dev.Close()
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt)
-	nsdev, ns, e := netstack.CreateNetTUN([]netip.Addr{v}, nil, 1420)
+	nets, errs, e := attach(dev, plan.peers)
 	if e != nil {
 		return e
 	}
-	errs := link(dev, nsdev)
+
 	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "netsh.exe"), "interface", "ipv4", "set", "address", "name="+name, "source=static", "address="+h.String(), "mask="+plan.mask(), "gateway=none", "store=active")
 	if out, e := cmd.CombinedOutput(); e != nil {
 		return fmt.Errorf("netsh: %s %w", out, e)
 	}
-	for i := 0; i < 50; i++ {
-		a, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: h.AsSlice()})
-		if err == nil {
-			a.Close()
-			break
+	for _, alias := range plan.hosts[1:] {
+		extra := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "netsh.exe"), "interface", "ipv4", "add", "address", "name="+name, "address="+alias.String(), "mask="+plan.mask(), "skipassource=true", "store=active")
+		if out, err := extra.CombinedOutput(); err != nil {
+			return fmt.Errorf("add %s: %s %w", alias, out, err)
 		}
-		if i == 49 {
-			return err
-		}
-		time.Sleep(100 * time.Millisecond)
 	}
-	log.Println("Host", h, "Peer", v, "Network", plan.network)
+	for _, ip := range plan.hosts {
+		for i := 0; i < 50; i++ {
+			a, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: ip.AsSlice()})
+			if err == nil {
+				a.Close()
+				break
+			}
+			if i == 49 {
+				return err
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	log.Println("Host", plan.hosts, "Peer", plan.peers, "Network", plan.network)
 	if cat != "" {
 		if err := powershell(profileScript(cat, h)); err != nil {
 			return fmt.Errorf("profile change failed: %w", err)
@@ -135,27 +148,45 @@ func run() error {
 				io.Copy(c, c)
 			}
 		}()
-		m = map[uint16]uint16{18081: uint16(l.Addr().(*net.TCPAddr).Port)}
+		u, err := net.ListenUDP("udp4", net.UDPAddrFromAddrPort(netip.AddrPortFrom(h, 0)))
+		if err != nil {
+			return err
+		}
+		defer u.Close()
+		go func() {
+			buf := make([]byte, 64)
+			n, a, e := u.ReadFromUDP(buf)
+			if e == nil {
+				u.WriteToUDP(buf[:n], a)
+			}
+		}()
+		f := netip.AddrPortFrom(v, 18081)
+		routes = []mapping{{"TCP", f, l.Addr().(*net.TCPAddr).AddrPort()}, {"UDP", f, u.LocalAddr().(*net.UDPAddr).AddrPort()}}
 	}
 	if *fw {
-		log.Printf("Firewall: VirtualPeer only, %s -> %s TCP %s", v, h, ports(m))
+		log.Print("Firewall: scoped to VirtualPeer endpoints")
 		defer func() {
 			if err := clearRule(); err != nil {
 				log.Print(err)
 			}
 		}()
-		if err := powershell(installScript(h, v, m)); err != nil {
+		if err := powershell(firewallFor(routes)); err != nil {
 			return err
 		}
 	}
-	for a, b := range m {
-		front, back := netip.AddrPortFrom(v, a), netip.AddrPortFrom(h, b)
-		l, e := serve(ns, front, back)
-		if e != nil {
-			return e
+	for _, r := range routes {
+		ns := nets[r.front.Addr()]
+		var listener io.Closer
+		if r.proto == "TCP" {
+			listener, e = serve(ns, r.front, r.back, plan.hosts...)
+		} else {
+			listener, e = serveUDP(ns, r.front, r.back, plan.hosts, 60*time.Second)
 		}
-		defer l.Close()
-		log.Println(front, "->", back)
+		if e != nil {
+			return fmt.Errorf("%s %s: %w", r.proto, r.front, e)
+		}
+		defer listener.Close()
+		log.Println(r.proto, r.front, "->", r.back)
 	}
 	if *test {
 		c, e := net.DialTimeout("tcp4", v.String()+":18081", 5*time.Second)
@@ -174,7 +205,25 @@ func run() error {
 		if string(b) != "vp-ok" {
 			return fmt.Errorf("bad echo")
 		}
-		log.Println("PASS round trip")
+		log.Println("PASS round trip TCP")
+		uc, err := net.Dial("udp4", v.String()+":18081")
+		if err != nil {
+			return err
+		}
+		defer uc.Close()
+		uc.SetDeadline(time.Now().Add(5 * time.Second))
+		if _, err = uc.Write([]byte("vp-udp")); err != nil {
+			return err
+		}
+		msg := make([]byte, 64)
+		n, err := uc.Read(msg)
+		if err != nil {
+			return fmt.Errorf("UDP echo: %w", err)
+		}
+		if string(msg[:n]) != "vp-udp" {
+			return fmt.Errorf("bad UDP echo")
+		}
+		log.Println("PASS round trip UDP")
 		return nil
 	}
 	log.Println("Ready. Ctrl+C to stop.")

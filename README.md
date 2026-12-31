@@ -2,12 +2,12 @@
 
 English · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-**Access a TCP service on your own Windows PC through a virtual peer.** If other machines can reach a service but local connections fail, VirtualPeer gives the client another path. It runs offline without a VM, WSL or a second device.
+**Access a TCP or UDP service on your own Windows PC through a virtual peer.** If other machines can reach a service but local connections fail, VirtualPeer gives the client another path. It runs offline without a VM, WSL or a second device.
 
 ## Quick start · Windows x64
 
 1. Extract the Windows ZIP from [Releases](https://github.com/tcjj3/VirtualPeer/releases). Keep `wintun.dll` beside the unsigned executable.
-2. Run `check.cmd`, approve UAC and look for `PASS round trip`. This tests both TCP legs using a temporary echo service.
+2. Run `check.cmd`, approve UAC and look for `PASS round trip`. Check that both TCP and UDP echo tests pass.
 3. Run the first command below. Wait for `Ready` in the elevated window. Start your HTTP service on `10.253.0.1:8000` and run the second command in another terminal.
 
 ```cmd
@@ -15,7 +15,21 @@ VirtualPeer.exe -tcp 18000:8000,10810 -firewall
 curl.exe --noproxy "*" http://10.253.0.2:18000/
 ```
 
-The syntax is `peerPort:hostPort`. A single number maps a port to itself. For an existing SOCKS5 server on port 10810, configure the client to use `10.253.0.2:10810`. VirtualPeer forwards TCP, including SOCKS5 CONNECT. It does not provide a proxy server or relay UDP.
+The syntax is `peerPort:hostPort`. A single number maps a port to itself. For an existing SOCKS5 server on port 10810, configure the client to use `10.253.0.2:10810`. VirtualPeer forwards TCP, including SOCKS5 CONNECT. It does not implement SOCKS5 UDP ASSOCIATE.
+
+## Multiple addresses and UDP
+
+Use comma-separated IPv4 addresses in the same private subnet. One host serves all peers. Equal-length lists pair in order. With other list sizes use explicit peerIP:port=hostIP:port rules. Quote lists in PowerShell. Each peer has its own network stack. Additional Windows addresses use SkipAsSource.
+
+```cmd
+VirtualPeer.exe -tcp 1080:10808 -udp 1080:10808 -firewall
+
+VirtualPeer.exe -host "10.66.0.1,10.66.0.2" -peer "10.66.0.11,10.66.0.12" -tcp 1080:10808 -udp 5353:53 -firewall
+
+VirtualPeer.exe -host 10.66.0.1 -peer "10.66.0.11,10.66.0.12" -tcp "10.66.0.11:1080=10.66.0.1:10808,10.66.0.12:1080=10.66.0.1:10809" -profile private
+```
+
+Run one example at a time. UDP-only launches do not start TCP 8080. Each UDP listener tracks up to 512 client endpoints for 60 seconds of inactivity. Replies must come from the mapped backend endpoint. Static forwarding does not rewrite dynamically negotiated ports. The self-test checks both protocols on the first pair.
 
 ## Custom IPv4 addresses
 
@@ -34,9 +48,9 @@ Windows connects to `10.253.0.2`, which belongs to the gVisor stack behind Wintu
 |---|---|
 | `-tcp` | Comma-separated mappings, default 8080 |
 | `-subnet` | Unused private IPv4 /24–/30, default 10.253.0.0/30 |
-| `-firewall` | Allow only peer-to-host TCP on mapped backend ports through VirtualPeer |
+| `-firewall` | Allow only peer-to-host TCP or UDP on mapped backend ports through VirtualPeer |
 | `-profile keep` | Default. Choose private or public to change the virtual network category. The change may persist |
-| `-test` | Temporary echo test instead of configured mappings |
+| `-test` | TCP and UDP echo on the first pair instead of configured mappings |
 | `-trace` | Print TCP control headers, including pure ACKs |
 | `-no-uac` | Fail if elevation is required instead of prompting |
 

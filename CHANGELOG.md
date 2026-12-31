@@ -1,6 +1,17 @@
+## 1.5.0 · Multiple hosts, peers and UDP
+
+Download **VirtualPeer-1.5.0-win64.zip** for Windows x64.
+
+* Use comma-separated host and peer addresses with independent peer stacks.
+* Map TCP and UDP separately, including explicit peerIP:port=hostIP:port routes.
+* Scope firewall rules by protocol, host, peer and backend ports.
+* Run check.cmd to verify TCP and UDP echo on the first pair.
+
+UDP is static unicast forwarding. SOCKS5 UDP ASSOCIATE negotiation is not implemented.
+
 ## 1.4.0 · Custom IPv4 addresses
 
-Download **VirtualPeer-1.4.0-win64.zip** for Windows x64.
+
 
 * Set either or both of `-host` and `-peer`. Custom addresses infer a private /24 unless you specify an aligned /24 through /30.
 * Existing commands retain the default 10.253.0.0/30. Check for overlapping local interface networks before creating the adapter.

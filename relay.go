@@ -61,7 +61,10 @@ func rules(s string) (map[uint16]uint16, error) {
 	}
 	return m, nil
 }
-func serve(ns *netstack.Net, front, back netip.AddrPort) (net.Listener, error) {
+func serve(ns *netstack.Net, front, back netip.AddrPort, hosts ...netip.Addr) (net.Listener, error) {
+	if len(hosts) == 0 {
+		hosts = []netip.Addr{back.Addr()}
+	}
 	l, e := ns.ListenTCPAddrPort(front)
 	if e != nil {
 		return nil, e
@@ -72,7 +75,7 @@ func serve(ns *netstack.Net, front, back netip.AddrPort) (net.Listener, error) {
 			if e != nil {
 				return
 			}
-			if c.RemoteAddr().(*net.TCPAddr).AddrPort().Addr().Unmap() != back.Addr() {
+			if !isLocal(c.RemoteAddr().(*net.TCPAddr).AddrPort().Addr().Unmap(), hosts) {
 				c.Close()
 				continue
 			}

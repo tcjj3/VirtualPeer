@@ -15,7 +15,21 @@ VirtualPeer.exe -tcp 18000:8000,10810 -firewall
 curl.exe --noproxy "*" http://10.253.0.2:18000/
 ```
 
-對應格式為「虛擬連接埠:實際連接埠」，單一數字表示相同連接埠。若已有 SOCKS5 服務，可將用戶端的 Proxy 設為 10.253.0.2:10810。支援 TCP CONNECT，不提供代理服務或 UDP 轉送。
+對應格式為「虛擬連接埠:實際連接埠」，單一數字表示相同連接埠。若已有 SOCKS5 服務，可將用戶端的 Proxy 設為 10.253.0.2:10810。支援 TCP CONNECT，不處理 SOCKS5 UDP ASSOCIATE 協商。
+
+## 多重位址與 UDP
+
+同一私有網段的多個位址用半形逗號分隔。一個 host 可供多個 peer 使用。兩邊數量相同時依序配對。其他組合請使用 peerIP:連接埠=hostIP:連接埠 指定。每個 peer 使用獨立通訊協定堆疊，額外的 Windows 位址使用 SkipAsSource。
+
+```cmd
+VirtualPeer.exe -tcp 1080:10808 -udp 1080:10808 -firewall
+
+VirtualPeer.exe -host "10.66.0.1,10.66.0.2" -peer "10.66.0.11,10.66.0.12" -tcp 1080:10808 -udp 5353:53 -firewall
+
+VirtualPeer.exe -host 10.66.0.1 -peer "10.66.0.11,10.66.0.12" -tcp "10.66.0.11:1080=10.66.0.1:10808,10.66.0.12:1080=10.66.0.1:10809" -profile private
+```
+
+範例請分開執行。單獨使用 -udp 不會啟動 TCP 8080。每個 UDP 監聽端點最多保留 512 個用戶端工作階段，閒置 60 秒後釋放。回應須來自指定的後端位址與連接埠。靜態對應不會改寫動態協商的連接埠。自我測試會驗證第一對位址的 TCP 和 UDP。
 
 ## 自訂 IPv4 位址
 

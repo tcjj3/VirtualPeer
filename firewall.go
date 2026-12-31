@@ -25,28 +25,46 @@ func ports(m map[uint16]uint16) string {
 	return strings.Join(out, ",")
 }
 
-// Use one owned rule. Never delete by display name or touch user-created rules.
 const preamble = `
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
-$id='VirtualPeer.Managed.TCP.29bdfe36938b'
-$tag='VirtualPeer auto-managed TCP v1'
 function ClearVP {
- $old=Get-NetFirewallRule -PolicyStore PersistentStore -Name $id -ErrorAction SilentlyContinue
- if($old){
-   if($old.Description -ne $tag){throw 'Rule name already in use by another program'}
-   Remove-NetFirewallRule -PolicyStore PersistentStore -Name $id
+ $old=Get-NetFirewallRule -PolicyStore PersistentStore -Name 'VirtualPeer.Managed.TCP.29bdfe36938b','VirtualPeer.Managed.29bdfe36938b.*' -ErrorAction SilentlyContinue
+ foreach($item in $old){
+  if(($item.Name -eq 'VirtualPeer.Managed.TCP.29bdfe36938b' -and $item.Description -eq 'VirtualPeer auto-managed TCP v1') -or ($item.Name -like 'VirtualPeer.Managed.29bdfe36938b.*' -and $item.Description -eq 'VirtualPeer managed v1.5')){
+    $item | Remove-NetFirewallRule
+  }
  }
 }
 `
 
-func installScript(host, peer netip.Addr, m map[uint16]uint16) string {
-	return preamble + fmt.Sprintf(`
-ClearVP
-$profile=Get-NetConnectionProfile -InterfaceAlias 'VirtualPeer' -ErrorAction SilentlyContinue
+func firewallFor(routes []mapping) string {
+	type key struct {
+		protocol   string
+		host, peer netip.Addr
+	}
+	groups := map[key]map[uint16]uint16{}
+	var keys []key
+	for _, r := range routes {
+		k := key{r.proto, r.back.Addr(), r.front.Addr()}
+		if groups[k] == nil {
+			groups[k] = map[uint16]uint16{}
+			keys = append(keys, k)
+		}
+		groups[k][r.front.Port()] = r.back.Port()
+	}
+	var b strings.Builder
+	b.WriteString(preamble + "\nClearVP\n")
+	b.WriteString(`$profile=Get-NetConnectionProfile -InterfaceAlias 'VirtualPeer' -ErrorAction SilentlyContinue
 if($profile){Write-Output ('VirtualPeer profile: '+$profile.NetworkCategory)}
-New-NetFirewallRule -PolicyStore PersistentStore -Name $id -DisplayName 'VirtualPeer managed TCP' -Description $tag -Profile Any -Enabled True -Direction Inbound -Action Allow -Protocol TCP -InterfaceAlias 'VirtualPeer' -LocalAddress '%s' -RemoteAddress '%s' -LocalPort @('%s') | Out-Null
+`)
+	for i, k := range keys {
+		fmt.Fprintf(&b, `
+$id='VirtualPeer.Managed.29bdfe36938b.%d'
+New-NetFirewallRule -PolicyStore PersistentStore -Name $id -DisplayName $id -Description 'VirtualPeer managed v1.5' -Profile Any -Enabled True -Direction Inbound -Action Allow -Protocol %s -InterfaceAlias 'VirtualPeer' -LocalAddress '%s' -RemoteAddress '%s' -LocalPort @('%s') | Out-Null
 if(!(Get-NetFirewallRule -Name $id -PolicyStore ActiveStore -ErrorAction SilentlyContinue)){throw 'Rule missing from ActiveStore'}
-`, host, peer, strings.ReplaceAll(ports(m), ",", "','"))
+`, i, k.protocol, k.host, k.peer, strings.ReplaceAll(ports(groups[k]), ",", "','"))
+	}
+	return b.String()
 }

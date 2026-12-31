@@ -15,7 +15,21 @@ VirtualPeer.exe -tcp 18000:8000,10810 -firewall
 curl.exe --noproxy "*" http://10.253.0.2:18000/
 ```
 
-映射格式为「虚拟端口:实际端口」，单个数字表示同端口。已有 SOCKS5 服务可将客户端代理设成 10.253.0.2:10810。支持 TCP CONNECT，不提供代理服务或 UDP 转发。
+映射格式为「虚拟端口:实际端口」，单个数字表示同端口。已有 SOCKS5 服务可将客户端代理设成 10.253.0.2:10810。支持 TCP CONNECT，不处理 SOCKS5 UDP ASSOCIATE 协商。
+
+## 多地址与 UDP
+
+同一私有网段内的多个地址用英文逗号分隔。一个 host 可以服务多个 peer。两边数量相同则按顺序配对。其他组合使用 peerIP:端口=hostIP:端口 指定。每个 peer 使用独立协议栈，附加的 Windows 地址使用 SkipAsSource。
+
+```cmd
+VirtualPeer.exe -tcp 1080:10808 -udp 1080:10808 -firewall
+
+VirtualPeer.exe -host "10.66.0.1,10.66.0.2" -peer "10.66.0.11,10.66.0.12" -tcp 1080:10808 -udp 5353:53 -firewall
+
+VirtualPeer.exe -host 10.66.0.1 -peer "10.66.0.11,10.66.0.12" -tcp "10.66.0.11:1080=10.66.0.1:10808,10.66.0.12:1080=10.66.0.1:10809" -profile private
+```
+
+示例分别运行。单独使用 -udp 不启动 TCP 8080。每个 UDP 监听端口最多保留 512 个客户端会话，空闲 60 秒后释放。回包须来自指定的后端地址及端口。静态映射不会改写协议协商出的动态端口。自检在第一对地址上分别验证 TCP 和 UDP。
 
 ## 自定义 IPv4 地址
 
